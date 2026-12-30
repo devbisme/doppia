@@ -118,8 +118,8 @@ with the dependencies it needs:
   clears it; an invalid expression tints the field and is ignored. The account names over
   the register are cut to 30 characters, including `...` (hover for the full list).
   - Ctrl/Shift-click in the account list to select several accounts; the register shows their
-    combined transactions with a combined running balance. Reconcile and Rename account need
-    a single account selected.
+    combined transactions with a combined running balance. Reconcile, Rename account and
+    Delete account need a single account selected.
   - Column widths are remembered between runs. On the very first run they're sized to their
     contents and, if they don't all fit the pane, Memo, then Description, Category, and Account
     are narrowed as needed, each down to the width that cuts off fewer than 5% of its entries.
@@ -226,6 +226,10 @@ with the dependencies it needs:
 - Right-click an account and choose **Toggle divider** to draw a line across its top, marking
   off a group of accounts; choose it again to remove the line. Dividers are kept in doppia's
   settings for each ledger file.
+- **Account → Delete account…**, or right-click an account and choose **Delete account…**, removes
+  an account and all its transactions after confirming. An account that has transfers with other
+  accounts can't be deleted until those transfers are deleted or recategorized; use
+  **Make secondary** to move it out of the way instead.
 - **File → New** (Ctrl+Shift+N) starts an empty ledger: add accounts with **Account → New
   account**, then transactions. Save asks for a file name the first time.
 - Save (Ctrl+S) writes atomically and keeps the previous file as `<file>.bak`.

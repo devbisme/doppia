@@ -480,6 +480,21 @@ class Ledger:
                 t.category = transfer_category(new)
         self.dirty = True
 
+    def account_transfers(self, account):
+        """Rows on either side of a transfer between this account and another one."""
+        return [
+            t
+            for t in self.transactions
+            if t.transfer_account not in (None, t.account) and account in (t.account, t.transfer_account)
+        ]
+
+    def delete_account(self, account):
+        """Remove an account and all its rows. Refused if it has transfers, since the other
+        accounts would be left with transfers to an account that no longer exists."""
+        if self.account_transfers(account):
+            raise ValueError(f"Account {account!r} has transfers with other accounts")
+        self.delete_rows(self.for_account(account))
+
     def rename_category(self, old, new):
         for t in self.transactions:
             if t.category == old:

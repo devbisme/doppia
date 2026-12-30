@@ -81,6 +81,26 @@ def test_create_and_rename_account(ledger):
         ledger.create_account("Card")
 
 
+def test_delete_account(ledger):
+    before = ledger.balance("Checking")
+    ledger.delete_account("Mastercard")
+    assert ledger.accounts() == ["Checking", "Visa"]
+    assert ledger.balance("Checking") == before and ledger.dirty
+
+
+@pytest.mark.parametrize("one_sided", [False, True])
+def test_delete_account_refused_with_transfers(ledger, one_sided):
+    if one_sided:  # a transfer whose mirror row is missing still counts, from either account
+        ledger.delete_rows([ledger.transactions[2]])
+        ledger.create_account("Visa")
+    ledger.dirty = False
+    rows = list(ledger.transactions)
+    for name in ("Visa", "Checking"):
+        with pytest.raises(ValueError):
+            ledger.delete_account(name)
+    assert ledger.transactions == rows and not ledger.dirty
+
+
 def test_parse_money():
     assert parse_money("$1,234.50") == Decimal("1234.50")
     assert parse_money("(12.00)") == Decimal("-12.00")

@@ -266,6 +266,7 @@ class MainWindow(QMainWindow):
         m = self.menuBar().addMenu("&Account")
         act(m, "&New account…", self.new_account)
         act(m, "&Rename account…", self.rename_account)
+        act(m, "&Delete account…", self.delete_selected_account)
         act(m, "Re&concile…", self.reconcile, "Ctrl+R")
 
         m = self.menuBar().addMenu("&Reports")
@@ -635,6 +636,8 @@ class MainWindow(QMainWindow):
         else:
             menu.addAction("Make secondary", lambda: self.set_primary(name, False))
         menu.addAction("Toggle divider", lambda: self.toggle_divider(name))
+        menu.addSeparator()
+        menu.addAction("Delete account…", lambda: self.delete_account(name))
         menu.exec(self.tree.viewport().mapToGlobal(pos))
 
     def toggle_divider(self, name):
@@ -1009,6 +1012,41 @@ class MainWindow(QMainWindow):
         self.account_order = [new.strip() if n == self.account else n for n in self.account_order]
         self.store_file_settings()
         self.account = new.strip()
+        self.changed()
+
+    def delete_selected_account(self):
+        if not self.need_ledger():
+            return
+        if self.account is None:
+            QMessageBox.information(self, "Delete account", "Select a single account first.")
+            return
+        self.delete_account(self.account)
+
+    def delete_account(self, name):
+        transfers = self.ledger.account_transfers(name)
+        if transfers:
+            others = {t.transfer_account if t.account == name else t.account for t in transfers}
+            QMessageBox.warning(
+                self,
+                "Delete account",
+                f"{name} can't be deleted because it has transfers with: "
+                f"{', '.join(sorted(others, key=str.lower))}.\n\n"
+                "Delete or recategorize those transfers first, or right-click the account and "
+                "choose Make secondary to move it out of the way.",
+            )
+            return
+        count = len(self.ledger.entries(self.ledger.for_account(name)))
+        msg = f"Delete {name} and its {count:,} transaction{'' if count == 1 else 's'}?"
+        msg += f"\n\nIts balance is {money(self.ledger.balance(name), signed=True)}. "
+        msg += "The only way to undo this is to quit without saving."
+        if QMessageBox.question(self, "Delete account", msg, defaultButton=QMessageBox.No) != QMessageBox.Yes:
+            return
+        self.ledger.delete_account(name)
+        self.secondary.discard(name)
+        self.dividers.discard(name)
+        self.account_order = [n for n in self.account_order if n != name]
+        self.store_file_settings()
+        self.accounts = [n for n in self.accounts if n != name]
         self.changed()
 
     def rename_category(self):
