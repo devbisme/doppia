@@ -6,7 +6,7 @@ import re
 from collections import defaultdict
 from decimal import Decimal, InvalidOperation
 
-from PySide6.QtCore import QDate, QMarginsF, Qt, QThread, Signal
+from PySide6.QtCore import QDate, QMarginsF, Qt, QThread, QUrl, Signal
 from PySide6.QtGui import QDoubleValidator, QIcon, QPageLayout, QPageSize, QPainter, QPdfWriter, QPixmap, QTextDocument
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
+    QSplitter,
     QTableWidget,
     QTableWidgetItem,
     QToolButton,
@@ -38,8 +39,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import export, importer, llm
+from .. import chartdata, export, importer, llm
 from ..ledger import NO_SPLIT_ID, SEARCH_FIELDS, SPLIT_CATEGORY, Transaction, new_split_id, transfer_category, transfer_target
+from .charts import ChartView, chart_image
 from .models import FUTURE_COLOR, NEG_COLOR, POS_COLOR, keep_colors_when_selected, money, money_color, money_html
 
 
@@ -1041,6 +1043,13 @@ class ReportDialog(QDialog):
             w.setDisplayFormat("MM-dd-yyyy")
         self.mode = QComboBox()
         self.mode.addItems(self.MODES)
+        self.chart_kind = QComboBox()
+        self.chart_kind.addItems(chartdata.KINDS)
+        self.chart_kind.setToolTip("Chart the report above its table. Charts that don't suit the report are disabled.")
+        self.chart_kind.currentIndexChanged.connect(self.draw_chart)
+        self.chart = ChartView()
+        self.chart.hide()
+        self.report = None  # (title, headers, rows) of the last run
         self.accounts = QListWidget()
         self.accounts.setSelectionMode(QAbstractItemView.NoSelection)
         for a in ledger.accounts():
@@ -1078,7 +1087,7 @@ class ReportDialog(QDialog):
         show_all.setToolTip("Clear the category selection and regular expression, then rerun")
         show_all.clicked.connect(self.show_all_categories)
         save = QPushButton("Save…")
-        save.setToolTip("Save the report as CSV, Markdown, text, or PDF")
+        save.setToolTip("Save the report as CSV, Markdown, text, or PDF, or its chart as PNG")
         save.clicked.connect(self.save_report)
         self.cat_selection = None  # set of category labels picked from the table, or None for all
         self.selection_note = QLabel()
@@ -1101,6 +1110,7 @@ class ReportDialog(QDialog):
             ("From", self.start),
             ("To", self.end),
             ("Report", self.mode),
+            ("Chart", self.chart_kind),
             ("Categories", self.cat_regex),
         ):
             controls.addWidget(QLabel(label))
@@ -1119,7 +1129,12 @@ class ReportDialog(QDialog):
         acct_col.addWidget(self.accounts, 1)
         body = QHBoxLayout()
         body.addLayout(acct_col)
-        body.addWidget(self.table, 1)
+        panes = QSplitter(Qt.Vertical)
+        panes.addWidget(self.chart)
+        panes.addWidget(self.table)
+        panes.setChildrenCollapsible(False)
+        panes.setSizes([400, 250])
+        body.addWidget(panes, 1)
         lay = QVBoxLayout(self)
         lay.addLayout(controls)
         lay.addLayout(notes)
@@ -1218,14 +1233,38 @@ class ReportDialog(QDialog):
             rows.append(row)
         return headers, rows
 
+    def draw_chart(self):
+        """Chart the last report run, or hide the chart if none is wanted."""
+        if self.report is None:
+            return
+        title, headers, rows = self.report
+        kinds = chartdata.available_kinds(headers)
+        for i, kind in enumerate(chartdata.KINDS):
+            self.chart_kind.model().item(i).setEnabled(kind in kinds)
+        if self.chart_kind.currentText() not in kinds:
+            self.chart_kind.setCurrentText(chartdata.BAR)  # this calls draw_chart() again
+            return
+        kind = self.chart_kind.currentText()
+        self.chart.setVisible(kind != chartdata.NONE)
+        if kind != chartdata.NONE:
+            self.chart.show_data(chartdata.chart_data(kind, headers, rows, TOTAL_PREFIX), title)
+
+    def saved_chart(self):
+        """The chart as an image for saving, or None if there isn't one."""
+        if self.chart_kind.currentText() == chartdata.NONE or not self.chart.data.series:
+            return None
+        return chart_image(self.chart.data, self.report[0], self.chart.slots)
+
     def save_report(self):
-        path, chosen = QFileDialog.getSaveFileName(
-            self, "Save report", "", "CSV (*.csv);;Markdown (*.md);;Text (*.txt);;PDF (*.pdf)"
-        )
+        chart = self.saved_chart()
+        filters = "CSV (*.csv);;Markdown (*.md);;Text (*.txt);;PDF (*.pdf)"
+        if chart is not None:
+            filters += ";;Chart only (*.png)"
+        path, chosen = QFileDialog.getSaveFileName(self, "Save report", "", filters)
         if not path:
             return
         ext = os.path.splitext(path)[1].lower()
-        if ext not in (".csv", ".md", ".txt", ".pdf"):
+        if ext not in (".csv", ".md", ".txt", ".pdf") and (ext != ".png" or chart is None):
             ext = "." + chosen.split("*.")[1].rstrip(")")
             path += ext
         title = self.mode.currentText()
@@ -1236,7 +1275,10 @@ class ReportDialog(QDialog):
                 # Month-by-category tables are wide: landscape and a smaller font so columns fit.
                 wide = len(headers) > 4
                 page = export.to_html(title, notes, headers, rows, TOTAL_PREFIX, font_pt=7 if wide else 9)
-                self.write_pdf(path, page, landscape=wide)
+                self.write_pdf(path, page, landscape=wide, chart=chart)
+            elif ext == ".png":
+                if not chart.save(path, "PNG"):
+                    raise OSError("the image could not be written")
             else:
                 if ext == ".csv":
                     text = export.to_csv(headers, rows)
@@ -1250,17 +1292,27 @@ class ReportDialog(QDialog):
             QMessageBox.warning(self, "Save report", f"Could not save {path}:\n{e}")
 
     @staticmethod
-    def write_pdf(path, html_text, landscape=False):
+    def write_pdf(path, html_text, landscape=False, chart=None):
+        """Print the report, with its chart (a QImage) above the table."""
         open(path, "wb").close()  # QPdfWriter fails silently; this raises OSError if unwritable
         writer = QPdfWriter(path)
         writer.setPageSize(QPageSize(QPageSize.Letter))
         writer.setPageOrientation(QPageLayout.Landscape if landscape else QPageLayout.Portrait)
         writer.setPageMargins(QMarginsF(12, 12, 12, 12), QPageLayout.Millimeter)
         doc = QTextDocument()
+        if chart is not None:
+            doc.addResource(QTextDocument.ImageResource, QUrl("chart"), chart)
+            width = 640 if landscape else 480
+            height = round(width * chart.height() / chart.width())
+            image = f'<p><img src="chart" width="{width}" height="{height}"></p>'
+            html_text = html_text.replace("<br><table", image + "<table", 1)
         doc.setHtml(html_text)
         doc.print_(writer)
 
     def fill(self, headers, rows):
+        dates = " to ".join(w.date().toString("MM-dd-yyyy") for w in (self.start, self.end))
+        self.report = (f"{self.mode.currentText()}, {dates}", headers, rows)
+        self.draw_chart()
         self.table.setSortingEnabled(False)
         self.table.clear()
         self.table.setColumnCount(len(headers))

@@ -50,6 +50,18 @@ with the dependencies it needs:
     uv run doppia path/to/countabout-export.csv
     uv run --extra test pytest
 
+## What's new in 0.6.0
+
+- **Chart** in the Reports window draws the report above its table as a bar, stacked bar, line, or
+  pie chart (of expenses or of income). Hover over the chart for amounts, and drag the divider to
+  resize it. Charts that don't suit a report are disabled.
+- A report saved as PDF includes its chart, and **Save…** can also write the chart alone as PNG.
+- **Account → Delete account…**, or right-click an account and choose **Delete account…**, removes
+  an account and all its transactions. An account that has transfers with other accounts can't be
+  deleted.
+- Charts use Qt Charts, which is installed with PySide6 but is licensed under GPLv3 (or
+  commercially) rather than the LGPL.
+
 ## What's new in 0.5.0
 
 - Right-click an account and choose **Make secondary** to move it to a **Secondary accounts** list
@@ -206,6 +218,15 @@ with the dependencies it needs:
     restriction persists across runs until **Show all categories** clears it (along with
     the regex). Run uses whatever rows are highlighted when pressed.
   - Total income, expense, and net rows reflect only the categories shown.
+  - **Chart** draws the report above its table: bar, stacked bar, line, or pie (of expenses or of
+    income). Charts that don't suit the report are disabled: category totals have no stacked bar
+    or line, and income vs. expense has no pie. Drag the divider to resize the chart, and hover over
+    it for amounts.
+    - Expenses are plotted below zero, except in pies.
+    - The largest categories are shown and the rest are combined into "other expenses" and "other
+      income" (at most 8 colors, 6 pie slices, or 14 category bars). Narrow the report to
+      see others.
+    - A saved PDF includes the chart, and **Save…** can also write the chart alone as PNG.
   - **Save…** writes the report as shown (current sort order) to CSV (plain signed numbers for
     spreadsheets), Markdown, plain text (aligned columns), or PDF. Markdown, text, and PDF
     include the report settings (dates, accounts, category filters) and show amounts with a
@@ -249,3 +270,6 @@ with the dependencies it needs:
 ## License
 
 MIT; see [LICENSE](https://github.com/devbisme/doppia/blob/master/LICENSE).
+
+Report charts use [Qt Charts](https://doc.qt.io/qt-6/qtcharts-index.html), which is installed with
+PySide6 but is licensed under GPLv3 (or commercially) rather than the LGPL.
